@@ -1,0 +1,6 @@
+{
+  "name": "echo-blue",
+  "main": "index.js",
+  "compatibility_date": "2026-05-29",
+  "vars": { "INSTANCE": "BLUE" }
+}

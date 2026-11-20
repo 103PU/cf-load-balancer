@@ -1,0 +1,63 @@
+{
+  "name": "secure-proxy-local",
+  "main": "src/index.js",
+  "compatibility_date": "2026-05-29",
+  "vars": {
+    "LB_DEBUG": "1",
+    "LB_REQUIRE_AUTH": "0",
+    "LB_TIMEOUT_MS": "10000",
+    "LB_CIRCUIT_COOLDOWN_MS": "30000",
+    "LB_MAX_ATTEMPTS": "3",
+    "LB_UPSTREAM_WEIGHTS": ""
+  },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/auth/google",
+      "/auth/google/*",
+      "/auth/dev-bypass",
+      "/auth/qr/init",
+      "/auth/qr/status",
+      "/auth/qr/meta",
+      "/auth/qr/confirm",
+      "/auth/qr/decline",
+      "/oauth/callback",
+      "/oauth/callback/",
+      "/health",
+      "/debug/env",
+      "/__lb/status",
+      "/admin/licenses/*",
+      "/admin/security/*",
+      "/admin/api-tokens",
+      "/admin/api-tokens/*",
+      "/admin/apps/*/api-tokens",
+      "/admin/apps/*/api-tokens/*",
+      "!/admin/apps/*/settings/*",
+      "/admin/plan-services",
+      "/admin/plan-services/*",
+      "/admin/plan-service-categories",
+      "/admin/plan-service-categories/*",
+      "/admin/settings/cloudflare-status",
+      "/admin/settings/plan-features",
+      "/admin/settings/plan-features/*",
+      "/admin/metrics",
+      "/admin/devices",
+      "/admin/users/*/role",
+      "/admin/users/*/inventory/*",
+      "/system-languages",
+      "/system-languages/*"
+    ]
+  },
+  "services": [
+    {
+      "binding": "LB_UPSTREAM_BLUE",
+      "service": "echo-blue"
+    },
+    {
+      "binding": "LB_UPSTREAM_GREEN",
+      "service": "echo-green"
+    }
+  ]
+}
