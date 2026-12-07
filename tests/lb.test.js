@@ -385,6 +385,21 @@ test("LB strips forged X-KLD-Edge-Secret and injects configured KLD_EDGE_SECRET 
   const propfindRes = await hit(withSecretEnv, "/api/health", { method: "PROPFIND" });
   assert.equal(propfindRes.status, 405);
   assert.equal(blue.calls.length, 2);
+
+  resetLoadBalancerState({ now: () => clock });
+  let storeReads = 0;
+  const storeBinding = {
+    async get() {
+      storeReads += 1;
+      return "shared-secrets-store-token";
+    }
+  };
+  const withStoreEnv = lbEnv({ BLUE: blue }, { KLD_EDGE_SECRET_STORE: storeBinding });
+  await hit(withStoreEnv, "/api/health", { headers: { "X-KLD-Edge-Secret": "forged" } });
+  await hit(withStoreEnv, "/api/health");
+  assert.equal(blue.calls[2].headers.get("x-kld-edge-secret"), "shared-secrets-store-token");
+  assert.equal(blue.calls[3].headers.get("x-kld-edge-secret"), "shared-secrets-store-token");
+  assert.equal(storeReads, 1, "Secrets Store binding must cache resolved secret in Isolate RAM");
 });
 
 test("debug headers and status endpoint only exist with LB_DEBUG", async () => {

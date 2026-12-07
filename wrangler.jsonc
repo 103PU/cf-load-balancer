@@ -10,7 +10,7 @@
     "LB_TIMEOUT_MS": "20000",
     "LB_CIRCUIT_COOLDOWN_MS": "30000",
     "LB_MAX_ATTEMPTS": "3",
-    "LB_UPSTREAM_WEIGHTS": "",
+    "LB_UPSTREAM_WEIGHTS": "BLUE=1",
     "PROXY_ALLOWED_HOSTS": "api.henrikdev.xyz,valorant-api.com,media.valorant-api.com,auth.riotgames.com,entitlements.auth.riotgames.com,riot-geo.pas.si.riotgames.com,playerpreferences.riotgames.com,*.a.pvp.net",
     "CORS_ALLOWED_ORIGINS": "https://103pu.top,https://www.103pu.top,https://api-backup.103pu.top,https://proxy.103pu.top"
   },
@@ -18,6 +18,13 @@
     {
       "binding": "LB_UPSTREAM_BLUE",
       "service": "keylicensedashboard"
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "KLD_EDGE_SECRET_STORE",
+      "store_id": "b01a9b915b4541718c051d2ddfa2658d",
+      "secret_name": "KLD_EDGE_SECRET"
     }
   ],
   "assets": {

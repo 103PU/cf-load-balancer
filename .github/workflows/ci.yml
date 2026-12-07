@@ -35,6 +35,10 @@ jobs:
             if (cfg.workers_dev !== false) throw new Error("workers_dev must remain false on secure-proxy");
             if (String(cfg.vars?.LB_DEBUG ?? "") !== "0") throw new Error("LB_DEBUG must remain 0 in production");
             if (!cfg.vars?.PROXY_ALLOWED_HOSTS) throw new Error("PROXY_ALLOWED_HOSTS must be configured");
+            if (String(cfg.vars?.LB_UPSTREAM_WEIGHTS ?? "").trim() === "") throw new Error("LB_UPSTREAM_WEIGHTS must not be empty");
+            if (!Array.isArray(cfg.secrets_store_secrets) || !cfg.secrets_store_secrets.some((s) => s.binding === "KLD_EDGE_SECRET_STORE")) {
+              throw new Error("KLD_EDGE_SECRET_STORE Secrets Store binding missing");
+            }
             if (String(cfg.vars?.CORS_ALLOWED_ORIGINS ?? "").includes("*")) throw new Error("Wildcard CORS is forbidden");
             console.log("secure-proxy wrangler.jsonc invariants PASS");
           '

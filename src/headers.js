@@ -86,6 +86,40 @@ const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
 const encoder = new TextEncoder();
+const EDGE_SECRET_CACHE_TTL_MS = 60_000;
+const edgeSecretBindingCache = new WeakMap();
+
+export async function resolveEdgeSecret(env) {
+  const storeBinding =
+    typeof env?.KLD_EDGE_SECRET_STORE?.get === "function"
+      ? env.KLD_EDGE_SECRET_STORE
+      : typeof env?.KLD_EDGE_SECRET?.get === "function"
+        ? env.KLD_EDGE_SECRET
+        : null;
+
+  if (storeBinding) {
+    const now = Date.now();
+    const cached = edgeSecretBindingCache.get(storeBinding);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+    try {
+      const fetched = await storeBinding.get();
+      const normalized = typeof fetched === "string" ? fetched.trim() : "";
+      if (normalized) {
+        edgeSecretBindingCache.set(storeBinding, {
+          value: normalized,
+          expiresAt: now + EDGE_SECRET_CACHE_TTL_MS
+        });
+        return normalized;
+      }
+    } catch {
+      // Fall through to legacy string binding if Secrets Store secret is not yet populated
+    }
+  }
+
+  return typeof env?.KLD_EDGE_SECRET === "string" ? env.KLD_EDGE_SECRET.trim() : "";
+}
 
 function isTruthyFlag(value) {
   return /^(1|true|yes|on)$/i.test(String(value ?? "").trim());
@@ -227,7 +261,7 @@ export function buildDirectProxyHeaders(request) {
   return headers;
 }
 
-export function buildUpstreamHeaders(request, keepUpgrade, env = undefined) {
+export function buildUpstreamHeaders(request, keepUpgrade, env = undefined, resolvedEdgeSecret = undefined) {
   const headers = new Headers(request.headers);
   const url = new URL(request.url);
 
@@ -252,7 +286,12 @@ export function buildUpstreamHeaders(request, keepUpgrade, env = undefined) {
   headers.set("X-Forwarded-Host", url.host);
   headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
 
-  const edgeSecret = typeof env?.KLD_EDGE_SECRET === "string" ? env.KLD_EDGE_SECRET.trim() : "";
+  const edgeSecret =
+    typeof resolvedEdgeSecret === "string"
+      ? resolvedEdgeSecret.trim()
+      : typeof env?.KLD_EDGE_SECRET === "string"
+        ? env.KLD_EDGE_SECRET.trim()
+        : "";
   if (edgeSecret) {
     headers.set("X-KLD-Edge-Secret", edgeSecret);
   }

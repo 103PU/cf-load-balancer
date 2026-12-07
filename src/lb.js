@@ -6,6 +6,7 @@ import {
   corsPreflight,
   isCorsPreflight,
   jsonResponse,
+  resolveEdgeSecret,
   safeEqual
 } from "./headers.js";
 
@@ -296,7 +297,8 @@ export async function handleLoadBalancerRequest(request, { upstreams, config }, 
     IDEMPOTENT_METHODS.has(method) && !isWebSocket
       ? Math.min(config.maxAttempts, candidates.length)
       : 1;
-  const headers = buildUpstreamHeaders(request, isWebSocket, env);
+  const resolvedEdgeSecret = await resolveEdgeSecret(env);
+  const headers = buildUpstreamHeaders(request, isWebSocket, env, resolvedEdgeSecret);
   let lastFailure = "error";
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
