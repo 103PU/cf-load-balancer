@@ -21,6 +21,7 @@
       "/auth/qr/init",
       "/auth/qr/status",
       "/auth/qr/meta",
+      "/auth/qr/scan",
       "/auth/qr/confirm",
       "/auth/qr/decline",
       "/oauth/callback",

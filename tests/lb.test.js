@@ -312,16 +312,29 @@ test("WebSocket upgrades keep Upgrade headers, are not retried and pass through 
   assert.equal(green.calls.length, 0);
 });
 
-test("default CORS is added only when the upstream sets none", async () => {
-  const plain = await hit(lbEnv({ BLUE: upstream("BLUE") }));
-  assert.equal(plain.headers.get("Access-Control-Allow-Origin"), "*");
+test("default CORS is added only when the upstream sets none, using strict allowlist", async () => {
+  const plain = await hit(lbEnv({ BLUE: upstream("BLUE") }), "/", {
+    headers: { Origin: "https://evil.example" }
+  });
+  assert.equal(plain.headers.get("Access-Control-Allow-Origin"), "https://103pu.top");
+  assert.equal(plain.headers.get("Vary"), "Origin");
+  assert.equal(plain.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(plain.headers.get("X-Frame-Options"), "DENY");
+  assert.match(plain.headers.get("Content-Security-Policy") ?? "", /default-src 'self'/);
+
+  resetLoadBalancerState({ now: () => clock });
+  const allowedOriginHit = await hit(lbEnv({ BLUE: upstream("BLUE") }), "/", {
+    headers: { Origin: "https://www.103pu.top" }
+  });
+  assert.equal(allowedOriginHit.headers.get("Access-Control-Allow-Origin"), "https://www.103pu.top");
 
   resetLoadBalancerState({ now: () => clock });
   const own = upstream("BLUE", () =>
     new Response("ok", {
       headers: {
         "Access-Control-Allow-Origin": "https://app.example",
-        "Access-Control-Allow-Credentials": "true"
+        "Access-Control-Allow-Credentials": "true",
+        "Content-Security-Policy": "sandbox; default-src 'none'"
       }
     })
   );
@@ -329,15 +342,19 @@ test("default CORS is added only when the upstream sets none", async () => {
 
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://app.example");
   assert.equal(response.headers.get("Access-Control-Allow-Credentials"), "true");
+  assert.equal(response.headers.get("Content-Security-Policy"), "sandbox; default-src 'none'");
 });
 
-test("CORS preflight is forwarded and falls back to the LB policy", async () => {
-  const preflight = { method: "OPTIONS", headers: { "Access-Control-Request-Method": "POST" } };
+test("CORS preflight is forwarded and falls back to the strict LB policy", async () => {
+  const preflight = {
+    method: "OPTIONS",
+    headers: { "Access-Control-Request-Method": "POST", Origin: "https://evil.example" }
+  };
 
   const silent = upstream("BLUE", () => new Response("not found", { status: 404 }));
   const fallback = await hit(lbEnv({ BLUE: silent }), "/api", preflight);
   assert.equal(fallback.status, 204);
-  assert.equal(fallback.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(fallback.headers.get("Access-Control-Allow-Origin"), "https://103pu.top");
   assert.equal(silent.calls.length, 1);
 
   resetLoadBalancerState({ now: () => clock });
@@ -346,6 +363,28 @@ test("CORS preflight is forwarded and falls back to the LB policy", async () => 
   );
   const own = await hit(lbEnv({ BLUE: custom }), "/api", preflight);
   assert.equal(own.headers.get("Access-Control-Allow-Origin"), "https://app.example");
+});
+
+test("LB strips forged X-KLD-Edge-Secret and injects configured KLD_EDGE_SECRET to upstream", async () => {
+  const blue = upstream("BLUE");
+  const withoutSecretEnv = lbEnv({ BLUE: blue });
+  await hit(withoutSecretEnv, "/api/health", {
+    headers: { "X-KLD-Edge-Secret": "forged-secret" }
+  });
+  assert.equal(blue.calls[0].headers.has("x-kld-edge-secret"), false);
+
+  resetLoadBalancerState({ now: () => clock });
+  const withSecretEnv = lbEnv({ BLUE: blue }, { KLD_EDGE_SECRET: "real-edge-secret" });
+  await hit(withSecretEnv, "/api/payos/webhook", {
+    method: "POST",
+    headers: { "X-KLD-Edge-Secret": "forged-secret" },
+    body: '{"code":"00"}'
+  });
+  assert.equal(blue.calls[1].headers.get("x-kld-edge-secret"), "real-edge-secret");
+
+  const propfindRes = await hit(withSecretEnv, "/api/health", { method: "PROPFIND" });
+  assert.equal(propfindRes.status, 405);
+  assert.equal(blue.calls.length, 2);
 });
 
 test("debug headers and status endpoint only exist with LB_DEBUG", async () => {

@@ -3,14 +3,16 @@
   "main": "src/index.js",
   "compatibility_date": "2026-05-29",
   "account_id": "4321e023cd6616f23130d36409e889e0",
-  "workers_dev": true,
+  "workers_dev": false,
   "vars": {
-    "LB_DEBUG": "1",
+    "LB_DEBUG": "0",
     "LB_REQUIRE_AUTH": "0",
     "LB_TIMEOUT_MS": "20000",
     "LB_CIRCUIT_COOLDOWN_MS": "30000",
     "LB_MAX_ATTEMPTS": "3",
-    "LB_UPSTREAM_WEIGHTS": ""
+    "LB_UPSTREAM_WEIGHTS": "",
+    "PROXY_ALLOWED_HOSTS": "api.henrikdev.xyz,valorant-api.com,media.valorant-api.com,auth.riotgames.com,entitlements.auth.riotgames.com,riot-geo.pas.si.riotgames.com,playerpreferences.riotgames.com,*.a.pvp.net",
+    "CORS_ALLOWED_ORIGINS": "https://103pu.top,https://www.103pu.top,https://api-backup.103pu.top,https://proxy.103pu.top"
   },
   "services": [
     {
@@ -29,6 +31,7 @@
       "/auth/qr/init",
       "/auth/qr/status",
       "/auth/qr/meta",
+      "/auth/qr/scan",
       "/auth/qr/confirm",
       "/auth/qr/decline",
       "/oauth/callback",

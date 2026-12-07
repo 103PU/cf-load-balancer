@@ -1,5 +1,7 @@
 import {
+  ALLOWED_HTTP_METHODS,
   applyDefaultCors,
+  applySecurityHeaders,
   buildUpstreamHeaders,
   corsPreflight,
   isCorsPreflight,
@@ -225,18 +227,19 @@ function logEvent(event) {
   console.log(JSON.stringify({ source: "lb", ...event }));
 }
 
-function finalize(request, response, upstream, attempts, config) {
+function finalize(request, response, upstream, attempts, config, env) {
   if (response.status === 101 || response.webSocket) {
     return response;
   }
 
   if (isCorsPreflight(request) && !response.headers.has("access-control-allow-origin")) {
     discard(response);
-    return corsPreflight();
+    return corsPreflight(request, env);
   }
 
   const headers = new Headers(response.headers);
-  applyDefaultCors(headers);
+  applyDefaultCors(headers, request, env);
+  applySecurityHeaders(headers);
 
   if (config.debug) {
     headers.set("X-LB-Upstream", upstream.name);
@@ -256,31 +259,35 @@ function finalize(request, response, upstream, attempts, config) {
   });
 }
 
-export async function handleLoadBalancerRequest(request, { upstreams, config }) {
+export async function handleLoadBalancerRequest(request, { upstreams, config }, env = {}) {
+  const method = request.method.toUpperCase();
+
+  if (!ALLOWED_HTTP_METHODS.has(method)) {
+    return jsonResponse({ error: "Method not allowed" }, 405, {}, request, env);
+  }
+
   if (config.requireAuth) {
     if (isCorsPreflight(request)) {
-      return corsPreflight();
+      return corsPreflight(request, env);
     }
 
     if (!config.secret) {
-      return jsonResponse({ error: "Server missing PROXY_SECRET_KEY" }, 500);
+      return jsonResponse({ error: "Server missing PROXY_SECRET_KEY" }, 500, {}, request, env);
     }
 
     if (!safeEqual(request.headers.get("x-lb-key") ?? "", config.secret)) {
-      return jsonResponse({ error: "Unauthorized" }, 401);
+      return jsonResponse({ error: "Unauthorized" }, 401, {}, request, env);
     }
   }
 
-  const method = request.method.toUpperCase();
-
   if (config.debug && method === "GET" && new URL(request.url).pathname === STATUS_PATH) {
-    return jsonResponse({ scope: "isolate", upstreams: balancer.snapshot(upstreams) }, 200);
+    return jsonResponse({ scope: "isolate", upstreams: balancer.snapshot(upstreams) }, 200, {}, request, env);
   }
 
   const candidates = balancer.order(upstreams);
 
   if (candidates.length === 0) {
-    return jsonResponse({ error: "No upstream available" }, 503);
+    return jsonResponse({ error: "No upstream available" }, 503, {}, request, env);
   }
 
   const isWebSocket = (request.headers.get("upgrade") ?? "").toLowerCase() === "websocket";
@@ -289,7 +296,7 @@ export async function handleLoadBalancerRequest(request, { upstreams, config }) 
     IDEMPOTENT_METHODS.has(method) && !isWebSocket
       ? Math.min(config.maxAttempts, candidates.length)
       : 1;
-  const headers = buildUpstreamHeaders(request, isWebSocket);
+  const headers = buildUpstreamHeaders(request, isWebSocket, env);
   let lastFailure = "error";
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -310,7 +317,7 @@ export async function handleLoadBalancerRequest(request, { upstreams, config }) 
 
     if (!RETRYABLE_STATUS.has(response.status)) {
       balancer.markSuccess(upstream.name);
-      return finalize(request, response, upstream, attempt, config);
+      return finalize(request, response, upstream, attempt, config, env);
     }
 
     const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"), balancer.now());
@@ -320,7 +327,7 @@ export async function handleLoadBalancerRequest(request, { upstreams, config }) 
     }
 
     if (attempt === attempts) {
-      return finalize(request, response, upstream, attempt, config);
+      return finalize(request, response, upstream, attempt, config, env);
     }
 
     discard(response);
@@ -328,6 +335,9 @@ export async function handleLoadBalancerRequest(request, { upstreams, config }) 
 
   return jsonResponse(
     { error: lastFailure === "timeout" ? "Upstream timed out" : "Upstream unavailable" },
-    lastFailure === "timeout" ? 504 : 502
+    lastFailure === "timeout" ? 504 : 502,
+    {},
+    request,
+    env
   );
 }

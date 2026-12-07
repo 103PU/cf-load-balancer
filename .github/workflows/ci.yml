@@ -1,0 +1,48 @@
+name: CI — secure-proxy Security & Load Balancer Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: SSRF, CORS, Edge-Secret & Wrangler Dry-Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout cf-load-balancer
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit, SSRF & Load Balancer test suite
+        run: npm test
+
+      - name: Verify production wrangler.jsonc security invariants
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const cfg = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+            if (cfg.workers_dev !== false) throw new Error("workers_dev must remain false on secure-proxy");
+            if (String(cfg.vars?.LB_DEBUG ?? "") !== "0") throw new Error("LB_DEBUG must remain 0 in production");
+            if (!cfg.vars?.PROXY_ALLOWED_HOSTS) throw new Error("PROXY_ALLOWED_HOSTS must be configured");
+            if (String(cfg.vars?.CORS_ALLOWED_ORIGINS ?? "").includes("*")) throw new Error("Wildcard CORS is forbidden");
+            console.log("secure-proxy wrangler.jsonc invariants PASS");
+          '
+
+      - name: Dry-run Wrangler bundle (with placeholder dist if absent in CI)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 4321e023cd6616f23130d36409e889e0
+        run: |
+          mkdir -p dist
+          if [ ! -f dist/index.html ]; then echo "<!doctype html><div id=\"root\"></div>" > dist/index.html; fi
+          npx wrangler deploy --dry-run --keep-vars
